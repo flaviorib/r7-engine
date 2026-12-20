@@ -128,11 +128,26 @@ def detect_gpu() -> GPUInfo:
 
     # Check if amdgpu switch is configured but needs reboot
     if info.driver == DriverType.RADEON:
+        # Check GRUB (Ubuntu/Debian)
         grub_cfg = Path("/etc/default/grub")
-        if grub_cfg.exists():
-            grub_text = grub_cfg.read_text()
-            if "amdgpu.si_support=1" in grub_text:
+        if grub_cfg.exists() and "amdgpu.si_support=1" in grub_cfg.read_text():
+            info.amdgpu_reboot_needed = True
+        # Check systemd-boot / kernelstub (Pop!_OS)
+        try:
+            kernelstub_out = subprocess.check_output(
+                ["kernelstub", "-p"], stderr=subprocess.DEVNULL, timeout=5
+            ).decode()
+            if "amdgpu.si_support=1" in kernelstub_out:
                 info.amdgpu_reboot_needed = True
+        except Exception:
+            pass
+        # Check kernel cmdline directly (already booted with params?)
+        try:
+            cmdline = Path("/proc/cmdline").read_text()
+            if "amdgpu.si_support=1" in cmdline:
+                info.amdgpu_reboot_needed = True
+        except Exception:
+            pass
 
     # --- VRAM via sysfs (Linux) ---
     for card in drm_path.glob("card*"):
@@ -175,6 +190,12 @@ def detect_gpu() -> GPUInfo:
             if "deviceType" in line and "CPU" not in line:
                 info.vulkan_available = True
                 break
+    # Also check Vulkan via file existence (RADV on amdgpu)
+    if not info.vulkan_available:
+        radv_icd = Path("/usr/share/vulkan/icd.d/radeon_icd.x86_64.json")
+        radv_lib = Path("/usr/lib/x86_64-linux-gnu/libvulkan_radeon.so")
+        if radv_icd.exists() or radv_lib.exists():
+            info.vulkan_available = True
 
     # Fallback: try to use clinfo device name
     if not info.name or info.name == "unknown":
@@ -191,17 +212,18 @@ def select_backend(gpu: GPUInfo, cpu: CPUInfo) -> tuple[Backend, int]:
     Select optimal backend and estimate max model size in MB.
 
     Strategy:
-    - If GPU has >= 512MB VRAM + OpenCL: use OpenCL with partial offload
-    - If GPU has Vulkan: use Vulkan
+    - If GPU has Vulkan (RADV on amdgpu): use Vulkan
+    - If GPU has OpenCL (Rusticl): use OpenCL
     - Otherwise: pure CPU, using 75% of available RAM
     """
-    if gpu.opencl_available and gpu.vram_mb >= 512:
-        # GPU with OpenCL: offload as many layers as fit
-        max_model = min(gpu.vram_mb - 128, 2048)  # leave 128MB headroom, cap at 2GB
-        return Backend.OPENCL, max_model
-    elif gpu.vulkan_available and gpu.vram_mb >= 512:
-        max_model = min(gpu.vram_mb - 128, 2048)
+    if gpu.vulkan_available:
+        # Vulkan via RADV — works on GCN 1.0 with amdgpu driver
+        vram = gpu.vram_mb if gpu.vram_mb > 0 else 2048
+        max_model = min(vram - 128, 2048)
         return Backend.VULKAN, max_model
+    elif gpu.opencl_available and gpu.vram_mb >= 512:
+        max_model = min(gpu.vram_mb - 128, 2048)
+        return Backend.OPENCL, max_model
     else:
         # CPU fallback: use 75% of RAM for the model
         max_model = int(cpu.ram_gb * 0.75 * 1024) if cpu.ram_gb > 0 else 4096
@@ -247,8 +269,15 @@ def print_profile(profile: HardwareProfile) -> None:
             driver_str += " [red](switch to amdgpu recommended)[/red]"
     table.add_row("Driver", driver_str)
 
+    # Vulkan permission check
+    vulkan_str = "✓ available" if profile.gpu.vulkan_available else "✗ not available"
+    if profile.gpu.vulkan_available and profile.gpu.driver == DriverType.AMDGPU:
+        render_ok = os.access("/dev/dri/renderD128", os.R_OK) if Path("/dev/dri/renderD128").exists() else False
+        if not render_ok:
+            vulkan_str += " [yellow](run: sudo usermod -aG render,video \$USER, then re-login)[/yellow]"
+    table.add_row("Vulkan", vulkan_str)
+
     table.add_row("OpenCL", "✓ available" if profile.gpu.opencl_available else "✗ not available")
-    table.add_row("Vulkan", "✓ available" if profile.gpu.vulkan_available else "✗ not available")
     table.add_row("Backend", f"[bold]{profile.recommended_backend.value}[/bold]")
     table.add_row("Max Model", f"{profile.max_model_size_mb} MB")
 
