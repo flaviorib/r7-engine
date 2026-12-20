@@ -167,12 +167,22 @@ class InferenceEngine:
                 stripped = line.strip()
                 if not stripped:
                     continue
-                # Skip status lines, prompt echo, and banner artifacts
-                if stripped.startswith("[") or stripped.startswith(">") or stripped.startswith("<"):
+                # Skip status lines, prompt echo, banner artifacts
+                if stripped.startswith("[") or stripped.startswith(">"):
                     continue
                 if "\b" in line or "\r" in line:
                     continue
-                if stripped in ("Exiting...", "Loading model..."):
+                if any(skip in stripped for skip in [
+                    "Exiting...", "Loading model...",
+                    "available commands:", "build      :", "model      :",
+                    "ftype      :", "modalities :", "/exit", "/regen",
+                ]):
+                    continue
+                # Skip banner ascii art (▄, █ chars)
+                if "▄" in stripped or "█" in stripped:
+                    continue
+                # Skip echoed prompt (contains <|im_start|> or <|im_end|>)
+                if "<|im_start|>" in stripped or "<|im_end|>" in stripped:
                     continue
                 if stream:
                     yield line
