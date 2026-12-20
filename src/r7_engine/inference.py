@@ -102,7 +102,6 @@ class InferenceEngine:
             "--top-k", str(config.top_k),
             "--repeat-penalty", str(config.repeat_penalty),
             "-b", str(config.batch_size),
-            "--no-mmap",       # reduce memory pressure
         ]
 
         # Threads
@@ -164,20 +163,16 @@ class InferenceEngine:
             )
 
             for line in self._process.stdout:
-                # Skip noise: status lines, prompt echo, spinners, banner
+                # Only yield the actual response text, skip noise
                 stripped = line.strip()
                 if not stripped:
                     continue
-                if stripped.startswith("[") or stripped.startswith(">"):
+                # Skip status lines, prompt echo, and banner artifacts
+                if stripped.startswith("[") or stripped.startswith(">") or stripped.startswith("<"):
                     continue
                 if "\b" in line or "\r" in line:
                     continue
-                # Skip banner lines (logo, build info, commands list)
-                if any(skip in stripped for skip in [
-                    "available commands:", "build      :", "model      :",
-                    "ftype      :", "modalities :", "/exit", "/regen",
-                    "▄", "██",
-                ]):
+                if stripped in ("Exiting...", "Loading model..."):
                     continue
                 if stream:
                     yield line
