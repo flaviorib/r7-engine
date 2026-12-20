@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .backend import detect, HardwareProfile
@@ -25,6 +26,12 @@ app = FastAPI(
     description="Local LLM inference optimized for low-end AMD GPUs",
     version="0.1.0",
 )
+
+# Serve frontend static files
+STATIC_DIR = Path(__file__).parent / "static"
+STATIC_DIR.mkdir(exist_ok=True)
+if (STATIC_DIR / "index.html").exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 profile: HardwareProfile = None  # set on startup
 engine: InferenceEngine = None
@@ -94,6 +101,15 @@ async def startup():
 async def shutdown():
     if engine:
         engine.cleanup()
+
+
+@app.get("/")
+async def root():
+    """Serve the chat frontend."""
+    index_path = STATIC_DIR / "index.html"
+    if index_path.exists():
+        return FileResponse(str(index_path))
+    return {"message": "r7-engine API. Frontend not found. Use /v1/chat/completions"}
 
 
 @app.get("/health")

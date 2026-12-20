@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>r7-engine — Local LLM</title>
+<style>
+:root {
+  --bg: #0d1117;
+  --surface: #161b22;
+  --border: #30363d;
+  --text: #e6edf3;
+  --muted: #8b949e;
+  --accent: #58a6ff;
+  --green: #3fb950;
+  --yellow: #d2991d;
+  --red: #f85149;
+  --user-bg: #1f2937;
+  --assistant-bg: #0d1117;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+  display: flex;
+}
+.sidebar {
+  width: 260px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  flex-shrink: 0;
+}
+.sidebar h1 {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sidebar h1 .dot {
+  width: 8px; height: 8px;
+  background: var(--green);
+  border-radius: 50%;
+  display: inline-block;
+}
+.sidebar label {
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-top: 12px;
+  margin-bottom: 4px;
+}
+.sidebar select, .sidebar input {
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+.sidebar select:focus, .sidebar input:focus {
+  border-color: var(--accent);
+}
+.sidebar input[type="range"] {
+  padding: 0;
+  border: none;
+  accent-color: var(--accent);
+}
+.sidebar .info {
+  margin-top: auto;
+  font-size: 11px;
+  color: var(--muted);
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.sidebar .info .stat {
+  display: flex; justify-content: space-between;
+  margin-bottom: 4px;
+}
+.main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+}
+.header {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--surface);
+}
+.header .status {
+  display: flex; align-items: center; gap: 6px;
+}
+.header .status .indicator {
+  width: 6px; height: 6px; border-radius: 50%;
+}
+.header .status .indicator.online { background: var(--green); }
+.header .status .indicator.offline { background: var(--red); }
+.chat {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.msg {
+  max-width: 800px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 14px 18px;
+  border-radius: 8px;
+  line-height: 1.6;
+  font-size: 14px;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+.msg.user {
+  background: var(--user-bg);
+  align-self: center;
+}
+.msg.assistant {
+  background: var(--assistant-bg);
+  border: 1px solid var(--border);
+  align-self: center;
+}
+.msg .role {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 6px;
+  color: var(--accent);
+}
+.msg.user .role { color: var(--green); }
+.msg.streaming { border-left: 2px solid var(--accent); }
+.input-area {
+  padding: 16px 20px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.input-wrap {
+  max-width: 800px;
+  margin: 0 auto;
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+.input-wrap textarea {
+  flex: 1;
+  padding: 10px 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 14px;
+  font-family: inherit;
+  resize: none;
+  outline: none;
+  min-height: 44px;
+  max-height: 200px;
+}
+.input-wrap textarea:focus { border-color: var(--accent); }
+.input-wrap button {
+  padding: 10px 20px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  height: 44px;
+}
+.input-wrap button:hover { opacity: 0.9; }
+.input-wrap button:disabled { opacity: 0.5; cursor: not-allowed; }
+.spinner {
+  display: inline-block;
+  width: 14px; height: 14px;
+  border: 2px solid var(--muted);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
+  margin-right: 6px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.empty { text-align: center; color: var(--muted); margin-top: 60px; font-size: 14px; }
+.empty .logo { font-size: 48px; margin-bottom: 12px; }
+@media (max-width: 700px) {
+  .sidebar { display: none; }
+  .msg { border-radius: 0; }
+}
+</style>
+</head>
+<body>
+
+<div class="sidebar">
+  <h1><span class="dot"></span> r7-engine</h1>
+
+  <label>Model</label>
+  <select id="model">
+    <option value="qwen2.5-0.5b">Qwen2.5-0.5B Q4_K_M</option>
+    <option value="tinyllama-1.1b">TinyLlama 1.1B Q4_K_M</option>
+    <option value="smollm2-360m">SmolLM2 360M Q4_K_M</option>
+  </select>
+
+  <label>Temperature</label>
+  <input type="range" id="temperature" min="0" max="2" step="0.1" value="0.7">
+  <span style="font-size:12px;color:var(--muted);text-align:center" id="tempVal">0.7</span>
+
+  <label>Context (tokens)</label>
+  <select id="context">
+    <option value="512">512</option>
+    <option value="1024">1024</option>
+    <option value="2048" selected>2048</option>
+    <option value="4096">4096</option>
+  </select>
+
+  <label>GPU Layers</label>
+  <input type="number" id="gpuLayers" value="10" min="0" max="99" style="text-align:center">
+
+  <div class="info">
+    <div class="stat"><span>Backend</span><span id="backend">—</span></div>
+    <div class="stat"><span>GPU</span><span id="gpuInfo">—</span></div>
+    <div class="stat"><span>VRAM</span><span id="vramInfo">—</span></div>
+  </div>
+</div>
+
+<div class="main">
+  <div class="header">
+    <span>Local LLM Inference</span>
+    <span class="status">
+      <span class="indicator" id="statusDot"></span>
+      <span id="statusText">Connecting...</span>
+    </span>
+  </div>
+  <div class="chat" id="chat">
+    <div class="empty">
+      <div class="logo">🖥️</div>
+      <p>r7-engine — LLM inference para GPUs AMD GCN 1.0</p>
+      <p style="font-size:12px;margin-top:8px">Radeon R7 240 · Vulkan RADV · Qwen2.5-0.5B</p>
+    </div>
+  </div>
+  <div class="input-area">
+    <div class="input-wrap">
+      <textarea id="prompt" rows="1" placeholder="Type a message..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();send()}"></textarea>
+      <button id="sendBtn" onclick="send()">Send</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = 'http://localhost:8080';
+let streaming = false;
+let messages = [];
+
+document.getElementById('temperature').oninput = e => {
+  document.getElementById('tempVal').textContent = e.target.value;
+};
+
+async function checkHealth() {
+  try {
+    const r = await fetch(API + '/health');
+    const d = await r.json();
+    document.getElementById('statusDot').className = 'indicator online';
+    document.getElementById('statusText').textContent = 'GPU ready · ' + d.backend;
+    document.getElementById('backend').textContent = d.backend;
+    document.getElementById('gpuInfo').textContent = d.gpu || '—';
+    document.getElementById('vramInfo').textContent = (d.ram_gb || '—') + ' GB';
+  } catch(e) {
+    document.getElementById('statusDot').className = 'indicator offline';
+    document.getElementById('statusText').textContent = 'Server offline';
+  }
+}
+
+async function loadModels() {
+  try {
+    const r = await fetch(API + '/v1/models');
+    const d = await r.json();
+    const sel = document.getElementById('model');
+    sel.innerHTML = '';
+    d.data.forEach(m => {
+      sel.innerHTML += `<option value="${m.id}">${m.id}${m.cached ? ' ✓' : ''}</option>`;
+    });
+  } catch(e) {}
+}
+
+function addMsg(role, content, streaming = false) {
+  const chat = document.getElementById('chat');
+  // Remove empty state
+  const empty = chat.querySelector('.empty');
+  if (empty) empty.remove();
+
+  // Remove previous streaming msg
+  const prev = chat.querySelector('.msg.streaming');
+  if (prev) prev.remove();
+
+  const div = document.createElement('div');
+  div.className = 'msg ' + role + (streaming ? ' streaming' : '');
+  div.innerHTML = `<div class="role">${role === 'user' ? 'You' : 'Assistant'}</div>${content}`;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+  return div;
+}
+
+async function send() {
+  if (streaming) return;
+  const promptEl = document.getElementById('prompt');
+  const prompt = promptEl.value.trim();
+  if (!prompt) return;
+
+  promptEl.value = '';
+  streaming = true;
+  document.getElementById('sendBtn').disabled = true;
+
+  addMsg('user', prompt);
+  const assistantDiv = addMsg('assistant', '<span class="spinner"></span> Generating...', true);
+
+  const model = document.getElementById('model').value;
+  const temperature = parseFloat(document.getElementById('temperature').value);
+  const maxTokens = parseInt(document.getElementById('context').value);
+
+  messages.push({ role: 'user', content: prompt });
+
+  try {
+    const r = await fetch(API + '/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: model,
+        messages: messages,
+        temperature: temperature,
+        max_tokens: maxTokens,
+        stream: true
+      })
+    });
+
+    if (!r.ok) {
+      const err = await r.json();
+      assistantDiv.innerHTML = `<div class="role">Assistant</div>Error: ${err.detail || r.statusText}`;
+      assistantDiv.classList.remove('streaming');
+    } else {
+      const reader = r.body.getReader();
+      const decoder = new TextDecoder();
+      let fullText = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        const lines = chunk.split('\n');
+        for (const line of lines) {
+          if (line.startsWith('data: ') && line !== 'data: [DONE]') {
+            try {
+              const json = JSON.parse(line.slice(6));
+              const token = json.choices?.[0]?.delta?.content || '';
+              fullText += token;
+              assistantDiv.innerHTML = `<div class="role">Assistant</div>${fullText}`;
+              document.getElementById('chat').scrollTop = document.getElementById('chat').scrollHeight;
+            } catch(e) {}
+          }
+        }
+      }
+      assistantDiv.classList.remove('streaming');
+      messages.push({ role: 'assistant', content: fullText });
+    }
+  } catch(e) {
+    assistantDiv.innerHTML = `<div class="role">Assistant</div>Connection error: ${e.message}`;
+    assistantDiv.classList.remove('streaming');
+  }
+
+  streaming = false;
+  document.getElementById('sendBtn').disabled = false;
+  promptEl.focus();
+}
+
+checkHealth();
+loadModels();
+setInterval(checkHealth, 10000);
+</script>
+</body>
+</html>
