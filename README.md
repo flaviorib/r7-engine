@@ -83,18 +83,25 @@ r7-engine run qwen2.5-0.5b --interactive
 r7-engine benchmark
 ```
 
-### Servidor REST (OpenAI-compatible)
+### Servidor REST + Chat Web (OpenAI-compatible)
 
 ```bash
 r7-server
 # API em http://localhost:8080
+# Frontend em http://localhost:8080/
 
-# Teste
+# Teste API
 curl http://localhost:8080/v1/models
 curl -X POST http://localhost:8080/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"model":"qwen2.5-0.5b","messages":[{"role":"user","content":"Hello!"}]}'
+  -d '{"model":"qwen2.5-0.5b","messages":[{"role":"user","content":"Hello!"}],"stream":true}'
 ```
+
+O frontend web tem:
+- Chat interface com streaming de tokens
+- Seletor de modelo, temperatura, contexto
+- Status da GPU em tempo real (backend, VRAM)
+- Tema dark responsivo
 
 ## Modelos Recomendados
 
