@@ -176,10 +176,11 @@ class InferenceEngine:
                     "Exiting...", "Loading model...",
                     "available commands:", "build      :", "model      :",
                     "ftype      :", "modalities :", "/exit", "/regen",
+                    "/clear", "/read", "/glob",
                 ]):
                     continue
-                # Skip banner ascii art (▄, █ chars)
-                if "▄" in stripped or "█" in stripped:
+                # Skip banner ascii art (▄, █, ▀ chars)
+                if "▄" in stripped or "█" in stripped or "▀" in stripped:
                     continue
                 # Skip echoed prompt (contains <|im_start|> or <|im_end|>)
                 if "<|im_start|>" in stripped or "<|im_end|>" in stripped:
