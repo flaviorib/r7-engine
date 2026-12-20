@@ -1,12 +1,13 @@
 """
 Hardware detection and backend selection for r7-engine.
 
-Detects available compute backends and selects the optimal one:
-1. GPU via OpenCL (llama.cpp CLBlast)
-2. GPU via Vulkan (llama.cpp Vulkan)
-3. CPU multi-threaded (llama.cpp default)
+Strategy for AMD GCN 1.0 GPUs (Oland / R7 240):
+1. Switch driver: radeon → amdgpu (kernel param: radeon.si_support=0 amdgpu.si_support=1)
+2. Enable OpenCL via Mesa Rusticl (RUSTICL_ENABLE=radeonsi)
+3. llama.cpp with GGML_OPENCL=ON for layer offloading
+4. Vulkan via RADV as alternative (available after amdgpu switch)
 
-Prioriza GPU mesmo que lenta — offload parcial com fallback CPU.
+Detects and recommends the best backend automatically.
 """
 
 import os
@@ -25,6 +26,12 @@ class Backend(Enum):
     NONE = "none"
 
 
+class DriverType(Enum):
+    AMDGPU = "amdgpu"
+    RADEON = "radeon"
+    UNKNOWN = "unknown"
+
+
 @dataclass
 class GPUInfo:
     name: str = "unknown"
@@ -32,6 +39,9 @@ class GPUInfo:
     vram_mb: int = 0
     opencl_available: bool = False
     vulkan_available: bool = False
+    driver: DriverType = DriverType.UNKNOWN
+    amdgpu_reboot_needed: bool = False
+    rusticl_supported: bool = False
 
 
 @dataclass
@@ -87,7 +97,7 @@ def detect_cpu() -> CPUInfo:
 
 
 def detect_gpu() -> GPUInfo:
-    """Detect AMD GPU capabilities via multiple probes."""
+    """Detect AMD GPU capabilities including driver type and Rusticl support."""
     info = GPUInfo()
 
     # --- lspci (Linux) ---
@@ -102,8 +112,30 @@ def detect_gpu() -> GPUInfo:
                 else:
                     info.name = line.split(":")[-1].strip()
 
+    # --- Detect kernel driver (amdgpu vs radeon) ---
+    drm_path = Path("/sys/class/drm")
+    for card in drm_path.glob("card*"):
+        driver_link = card / "device" / "driver"
+        if driver_link.exists():
+            try:
+                driver_name = driver_link.resolve().name
+                if "amdgpu" in driver_name:
+                    info.driver = DriverType.AMDGPU
+                elif "radeon" in driver_name:
+                    info.driver = DriverType.RADEON
+            except OSError:
+                pass
+
+    # Check if amdgpu switch is configured but needs reboot
+    if info.driver == DriverType.RADEON:
+        grub_cfg = Path("/etc/default/grub")
+        if grub_cfg.exists():
+            grub_text = grub_cfg.read_text()
+            if "amdgpu.si_support=1" in grub_text:
+                info.amdgpu_reboot_needed = True
+
     # --- VRAM via sysfs (Linux) ---
-    for card in Path("/sys/class/drm").glob("card*"):
+    for card in drm_path.glob("card*"):
         vram_path = card / "device" / "mem_info_vram_total"
         if vram_path.exists():
             try:
@@ -111,15 +143,28 @@ def detect_gpu() -> GPUInfo:
             except (ValueError, OSError):
                 pass
 
-    # --- OpenCL ---
-    clinfo = _run(["clinfo"])
-    if "Number of devices" in clinfo and '"Number of devices"' not in clinfo:
-        # Parse device count
-        for line in clinfo.splitlines():
+    # If VRAM unknown, use common value for R7 240
+    if info.vram_mb == 0 and "R7 240" in info.name:
+        info.vram_mb = 2048
+
+    # --- OpenCL (rusticl-first approach) ---
+    # Try with rusticl explicitly enabled for radeonsi
+    rusticl_env = {**os.environ, "RUSTICL_ENABLE": "radeonsi"}
+    try:
+        clinfo_out = subprocess.check_output(
+            ["clinfo"], stderr=subprocess.DEVNULL, timeout=15, env=rusticl_env
+        ).decode()
+    except Exception:
+        clinfo_out = _run(["clinfo"])
+
+    if "Number of devices" in clinfo_out:
+        for line in clinfo_out.splitlines():
             if "Number of devices" in line and "Platform" not in line:
                 try:
                     count = int(line.split(":")[-1].strip())
-                    info.opencl_available = count > 0
+                    if count > 0:
+                        info.opencl_available = True
+                        info.rusticl_supported = "rusticl" in clinfo_out.lower() or "mesa" in clinfo_out.lower()
                 except ValueError:
                     pass
 
@@ -133,8 +178,8 @@ def detect_gpu() -> GPUInfo:
 
     # Fallback: try to use clinfo device name
     if not info.name or info.name == "unknown":
-        for line in clinfo.splitlines():
-            if "Board name" in line:
+        for line in clinfo_out.splitlines():
+            if "Board name" in line or "Device Name" in line:
                 info.name = line.split(":", 1)[1].strip()
                 break
 
@@ -178,9 +223,10 @@ def detect() -> HardwareProfile:
 
 
 def print_profile(profile: HardwareProfile) -> None:
-    """Pretty-print the hardware profile."""
+    """Pretty-print the hardware profile with actionable guidance."""
     from rich.console import Console
     from rich.table import Table
+    from rich.panel import Panel
 
     console = Console()
     table = Table(title="r7-engine Hardware Profile")
@@ -191,9 +237,53 @@ def print_profile(profile: HardwareProfile) -> None:
     table.add_row("RAM", f"{profile.cpu.ram_gb} GB")
     table.add_row("GPU", f"{profile.gpu.name} ({profile.gpu.vendor})")
     table.add_row("VRAM", f"{profile.gpu.vram_mb} MB" if profile.gpu.vram_mb else "unknown")
+
+    # Driver info
+    driver_str = profile.gpu.driver.value
+    if profile.gpu.driver == DriverType.RADEON:
+        if profile.gpu.amdgpu_reboot_needed:
+            driver_str += " [yellow](amdgpu configured — REBOOT needed)[/yellow]"
+        else:
+            driver_str += " [red](switch to amdgpu recommended)[/red]"
+    table.add_row("Driver", driver_str)
+
     table.add_row("OpenCL", "✓ available" if profile.gpu.opencl_available else "✗ not available")
     table.add_row("Vulkan", "✓ available" if profile.gpu.vulkan_available else "✗ not available")
     table.add_row("Backend", f"[bold]{profile.recommended_backend.value}[/bold]")
     table.add_row("Max Model", f"{profile.max_model_size_mb} MB")
 
     console.print(table)
+
+    # Show actionable next steps
+    if profile.gpu.driver == DriverType.RADEON and not profile.gpu.amdgpu_reboot_needed:
+        console.print(Panel(
+            "[bold yellow]GPU driver is 'radeon' — OpenCL/Vulkan won't work.[/bold yellow]\n\n"
+            "Run on the server to enable GPU compute:\n"
+            "  [cyan]sudo bash scripts/install_llama.sh[/cyan]\n\n"
+            "This will:\n"
+            "  1. Add [bold]radeon.si_support=0 amdgpu.si_support=1[/bold] to GRUB\n"
+            "  2. Install Mesa Rusticl for OpenCL\n"
+            "  3. Reboot (required for driver switch)\n"
+            "  4. Build llama.cpp with OpenCL",
+            title="⚠ Action Required",
+            border_style="yellow",
+        ))
+    elif profile.gpu.amdgpu_reboot_needed:
+        console.print(Panel(
+            "[bold yellow]Driver switch configured but reboot needed![/bold yellow]\n\n"
+            "Run: [cyan]sudo reboot[/cyan]\n"
+            "After reboot, re-run: [cyan]r7-engine detect[/cyan]",
+            title="⚠ Reboot Required",
+            border_style="yellow",
+        ))
+    elif profile.gpu.driver == DriverType.AMDGPU and not profile.gpu.opencl_available:
+        console.print(Panel(
+            "[bold yellow]amdgpu active but no OpenCL device found.[/bold yellow]\n\n"
+            "Enable Rusticl:\n"
+            "  [cyan]export RUSTICL_ENABLE=radeonsi[/cyan]\n"
+            "  [cyan]clinfo[/cyan]  # should show GPU device\n\n"
+            "Make permanent:\n"
+            "  [cyan]echo 'export RUSTICL_ENABLE=radeonsi' >> ~/.bashrc[/cyan]",
+            title="⚠ Enable Rusticl",
+            border_style="yellow",
+        ))

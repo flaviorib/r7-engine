@@ -3,23 +3,37 @@
 **Inference engine otimizado para rodar LLMs em GPUs AMD de baixo custo (GCN 1.0+)**
 
 Foco: Radeon R7 240/340, Radeon 520 e similares — GPUs antigas com 1-2 GB VRAM,
-sem suporte a ROCm, usando **llama.cpp + OpenCL** como backend.
+sem suporte a ROCm, usando **amdgpu + Mesa Rusticl + llama.cpp/OpenCL**.
+
+## Como destravar a GPU (GCN 1.0)
+
+GPUs GCN 1.0 usam o driver `radeon` por padrão, que **não expõe OpenCL nem Vulkan**.
+A solução é dupla:
+
+| Passo | O que faz | Como |
+|-------|-----------|------|
+| 1. Trocar driver | `radeon` → `amdgpu` (experimental) | Kernel param: `radeon.si_support=0 amdgpu.si_support=1` |
+| 2. OpenCL | Mesa Rusticl (OpenCL 3.0 via Rust) | `RUSTICL_ENABLE=radeonsi` |
+| 3. Vulkan | RADV (disponível com amdgpu) | Automático após step 1 |
+
+**Script automatizado:** `sudo bash scripts/install_llama.sh` (faz tudo + build do llama.cpp)
 
 ## Hardware Alvo
 
 | Servidor | labadmin@192.168.100.24 |
 |----------|-------------------------|
 | **GPU** | AMD Radeon R7 240/340 (Oland PRO, GCN 1.0) |
-| **VRAM** | ~1-2 GB |
+| **VRAM** | 2 GB GDDR5 |
+| **Compute Units** | 5 CUs (320 stream processors) |
+| **FP32** | 0.45 TFLOPS |
+| **Bandwidth** | 73.6 GB/s |
 | **CPU** | Intel Xeon E5-2650 v4 (24 cores @ 2.20 GHz) |
 | **RAM** | 15 GB |
-| **OpenCL** | AMD APP SDK 2.1 |
-| **Vulkan** | Software rendering apenas (llvmpipe) |
 
 ## Estratégia
 
-1. **CPU-first** — Xeon 24-core é o motor principal (15 GB RAM)
-2. **OpenCL GPU offload** — camadas que cabem na VRAM vão pra GPU
+1. **Destravar GPU** — trocar driver radeon → amdgpu + Rusticl
+2. **GPU-first com fallback CPU** — offload de camadas pra GPU, resto na CPU 24-core
 3. **Modelos ultra-quantizados** — Q2_K a Q4_K_S, 0.5B a 1.1B parâmetros
 4. **Zero desperdício de VRAM** — KV cache mínimo, sem mmap
 
