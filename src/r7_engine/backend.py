@@ -106,11 +106,24 @@ def detect_gpu() -> GPUInfo:
         if "VGA" in line or "3D" in line or "Display" in line:
             if "AMD" in line or "ATI" in line or "Radeon" in line:
                 info.vendor = "amd"
-                # Extract model name
+                # Extract model name more precisely
                 if "[" in line and "]" in line:
-                    info.name = line[line.index("[") + 1 : line.index("]")]
+                    # lspci format: ... [Vendor/ATI] RealName [Model Detail]
+                    # Take the LAST bracket content as it's usually the model name
+                    brackets = []
+                    start = 0
+                    while True:
+                        b_start = line.find("[", start)
+                        b_end = line.find("]", b_start)
+                        if b_start == -1 or b_end == -1:
+                            break
+                        brackets.append(line[b_start + 1 : b_end])
+                        start = b_end + 1
+                    if brackets:
+                        info.name = brackets[-1]  # last bracket = model name
                 else:
-                    info.name = line.split(":")[-1].strip()
+                    parts = line.split(":")
+                    info.name = parts[-1].strip()
 
     # --- Detect kernel driver (amdgpu vs radeon) ---
     drm_path = Path("/sys/class/drm")
@@ -306,13 +319,23 @@ def print_profile(profile: HardwareProfile) -> None:
             border_style="yellow",
         ))
     elif profile.gpu.driver == DriverType.AMDGPU and not profile.gpu.opencl_available:
-        console.print(Panel(
-            "[bold yellow]amdgpu active but no OpenCL device found.[/bold yellow]\n\n"
-            "Enable Rusticl:\n"
-            "  [cyan]export RUSTICL_ENABLE=radeonsi[/cyan]\n"
-            "  [cyan]clinfo[/cyan]  # should show GPU device\n\n"
-            "Make permanent:\n"
-            "  [cyan]echo 'export RUSTICL_ENABLE=radeonsi' >> ~/.bashrc[/cyan]",
-            title="⚠ Enable Rusticl",
-            border_style="yellow",
-        ))
+        if not profile.gpu.vulkan_available:
+            console.print(Panel(
+                "[bold yellow]amdgpu active but no OpenCL or Vulkan device found.[/bold yellow]\n\n"
+                "Enable Rusticl:\n"
+                "  [cyan]export RUSTICL_ENABLE=radeonsi[/cyan]\n"
+                "  [cyan]clinfo[/cyan]  # should show GPU device\n\n"
+                "Make permanent:\n"
+                "  [cyan]echo 'export RUSTICL_ENABLE=radeonsi' >> ~/.bashrc[/cyan]",
+                title="⚠ Enable Rusticl",
+                border_style="yellow",
+            ))
+        else:
+            console.print(Panel(
+                "[bold green]GPU ready via Vulkan (RADV)![/bold green]\n\n"
+                "OpenCL (Rusticl) not available, but Vulkan works.\n"
+                "Build llama.cpp with Vulkan: [cyan]r7-engine build --backend vulkan[/cyan]\n"
+                "Run with GPU offload: [cyan]r7-engine run MODEL --gpu-layers 5[/cyan]",
+                title="✓ GPU Ready",
+                border_style="green",
+            ))
