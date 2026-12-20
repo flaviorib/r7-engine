@@ -1,0 +1,91 @@
+# r7-engine model presets
+# Curated for R7 240-class hardware (GCN 1.0, ~1-2GB VRAM)
+# All models are GGUF format, Q2_K to Q4_K_S quantizations
+
+presets:
+  # ── Ultra-leve (sub-300MB) ──────────────────────────────
+  smollm2-360m:
+    name: "SmolLM2-360M-Instruct"
+    family: "smollm2"
+    params: "360M"
+    quantization: "Q4_K_M"
+    size_mb: 220
+    url: "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/main/smollm2-360m-instruct-q4_k_m.gguf"
+    min_vram_mb: 350
+    context: 4096
+    description: "Menor modelo funcional. Ideal para tarefas simples e testes rápidos."
+
+  qwen2.5-0.5b-q2:
+    name: "Qwen2.5-0.5B-Instruct Q2_K"
+    family: "qwen2.5"
+    params: "0.5B"
+    quantization: "Q2_K"
+    size_mb: 216
+    url: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q2_k.gguf"
+    min_vram_mb: 350
+    context: 2048
+    description: "Mínimo absoluto. Qualidade reduzida mas funcional."
+
+  # ── Leve (300-400MB) ────────────────────────────────────
+  qwen2.5-0.5b:
+    name: "Qwen2.5-0.5B-Instruct Q4_K_M"
+    family: "qwen2.5"
+    params: "0.5B"
+    quantization: "Q4_K_M"
+    size_mb: 352
+    url: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+    min_vram_mb: 512
+    context: 4096
+    description: "Melhor custo-benefício geral. 0.5B params, Q4_K_M."
+    recommended: true
+
+  # ── Médio (600-700MB) ───────────────────────────────────
+  tinyllama-1.1b:
+    name: "TinyLlama-1.1B-Chat"
+    family: "tinyllama"
+    params: "1.1B"
+    quantization: "Q4_K_M"
+    size_mb: 669
+    url: "https://huggingface.co/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF/resolve/main/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf"
+    min_vram_mb: 896
+    context: 2048
+    description: "1.1B params — qualidade superior ao 0.5B, cabe em 1GB VRAM."
+    recommended: true
+
+  # ── Fallback CPU-only ───────────────────────────────────
+  phi-3-mini-q2:
+    name: "Phi-3-mini-4k Q2_K"
+    family: "phi3"
+    params: "3.8B"
+    quantization: "Q2_K"
+    size_mb: 1632
+    url: "https://huggingface.co/bartowski/Phi-3-mini-4k-instruct-GGUF/resolve/main/Phi-3-mini-4k-instruct-Q2_K.gguf"
+    min_vram_mb: 2048
+    context: 2048
+    description: "3.8B Q2_K — CPU-only (não cabe na VRAM). Usa ~4GB RAM."
+
+# ── Inference defaults ─────────────────────────────────────
+defaults:
+  temperature: 0.7
+  top_p: 0.9
+  top_k: 40
+  repeat_penalty: 1.1
+  batch_size: 256
+  context: 2048
+  threads: 0  # auto = all cores
+
+# ── Backend priority ──────────────────────────────────────
+backend_priority:
+  - opencl   # Try OpenCL GPU first
+  - vulkan   # Then Vulkan
+  - cpu      # Fallback to CPU
+
+# ── GPU layer offloading heuristic ────────────────────────
+gpu_settings:
+  vram_reserved_mb: 128      # Reserve for KV cache
+  max_offload_layers: 999    # No hard limit, auto-computed
+  layer_size_estimate_mb:    # Rough per-layer size by model size
+    "0-300": 8
+    "300-500": 10
+    "500-1000": 14
+    "1000-2000": 20
