@@ -15,6 +15,7 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from .backend import detect, HardwareProfile
@@ -32,6 +33,15 @@ STATIC_DIR = Path(__file__).parent / "static"
 STATIC_DIR.mkdir(exist_ok=True)
 if (STATIC_DIR / "index.html").exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+# CORS — allow any origin for local/LAN use
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 profile: HardwareProfile = None  # set on startup
 engine: InferenceEngine = None
