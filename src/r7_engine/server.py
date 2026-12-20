@@ -163,16 +163,17 @@ async def chat_completions(req: ChatRequest):
             detail=f"Model '{req.model}' not found. Available: {available}. Use 'r7-engine download <model>' first.",
         )
 
-    # Build prompt from messages
+    # Build prompt from messages using Qwen/ChatML format
     prompt_parts = []
     for msg in req.messages:
-        if msg.role == "system":
-            prompt_parts.append(f"System: {msg.content}")
-        elif msg.role == "user":
-            prompt_parts.append(f"User: {msg.content}")
-        elif msg.role == "assistant":
-            prompt_parts.append(f"Assistant: {msg.content}")
-    prompt_parts.append("Assistant:")
+        role = msg.role
+        if role == "system":
+            prompt_parts.append(f"<|im_start|>system\n{msg.content}<|im_end|>")
+        elif role == "user":
+            prompt_parts.append(f"<|im_start|>user\n{msg.content}<|im_end|>")
+        elif role == "assistant":
+            prompt_parts.append(f"<|im_start|>assistant\n{msg.content}<|im_end|>")
+    prompt_parts.append("<|im_start|>assistant\n")
     prompt = "\n".join(prompt_parts)
 
     config = InferenceConfig(
