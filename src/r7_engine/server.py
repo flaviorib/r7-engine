@@ -163,8 +163,12 @@ async def chat_completions(req: ChatRequest):
             detail=f"Model '{req.model}' not found. Available: {available}. Use 'r7-engine download <model>' first.",
         )
 
-    # Build prompt from messages using Qwen/ChatML format
+    # Build prompt from messages using ChatML format
+    # LFM3 needs <|startoftext|> prefix, Qwen doesn't
+    is_lfm = "lfm" in req.model.lower()
     prompt_parts = []
+    if is_lfm:
+        prompt_parts.append("<|startoftext|>")
     for msg in req.messages:
         role = msg.role
         if role == "system":

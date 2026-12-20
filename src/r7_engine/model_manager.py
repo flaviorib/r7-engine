@@ -49,6 +49,13 @@ PRESET_MODELS = {
         "description": "360M params, Q4_K_M, ~220MB — ultra-rápido",
         "recommended": False,
     },
+    "lfm3-1.7b": {
+        "name": "LFM3-1.7B (Liquid AI)",
+        "url": "https://huggingface.co/bartowski/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-Q4_K_M.gguf",
+        "size_mb": 1045,
+        "description": "1.7B params Liquid AI, Q4_K_M, ~1GB — modelo thinking de última geração",
+        "recommended": True,
+    },
 }
 
 
