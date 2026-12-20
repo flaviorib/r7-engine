@@ -135,6 +135,7 @@ def find_llama_cpp() -> Optional[Path]:
         Path("/usr/local/bin/llama-cli"),
         Path("/usr/bin/llama-cli"),
         Path.home() / ".local" / "bin" / "llama-cli",
+        Path.home() / ".cache" / "r7-engine" / "llama.cpp" / "build" / "bin" / "llama-cli",
         Path("llama.cpp/build/bin/llama-cli"),
     ]
 
